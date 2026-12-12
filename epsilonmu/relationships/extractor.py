@@ -17,8 +17,8 @@ class Relationship:
     confidence: float = 1.0
 
 
-def extract_relationships(source: str) -> tuple[Relationship, ...]:
-    tree = ast.parse(source)
+def extract_relationships(source: str | ast.AST) -> tuple[Relationship, ...]:
+    tree = source if isinstance(source, ast.AST) else ast.parse(source)
     found = []
     for node in ast.walk(tree):
         if isinstance(node, (ast.Assign, ast.AnnAssign)):

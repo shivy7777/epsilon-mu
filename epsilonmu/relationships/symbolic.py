@@ -3,6 +3,7 @@
 import ast
 from dataclasses import dataclass
 from fractions import Fraction
+from math import isfinite
 
 
 @dataclass(frozen=True)
@@ -99,6 +100,8 @@ def from_ast(node: ast.AST) -> Expr | None:
     if isinstance(node, ast.Name):
         return symbol(node.id)
     if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+        if type(node.value) is float and not isfinite(node.value):
+            return None
         return number(node.value)
     if isinstance(node, ast.UnaryOp):
         value = from_ast(node.operand)

@@ -1,5 +1,15 @@
 # Unreleased v0.5 development
 
+Bounded control-flow expansion connects direct, statically resolved module scalar
+helpers to their caller's integration loop. An analysis-only AST view preserves
+statement/tuple order, local isolation and original trace locations; simulations
+still execute original source with original evidence identity. Host schedules
+account for helper frames. Unsupported bindings, effects, branching, recursion
+and incomplete coverage abstain. Refinement keeps the helper and fixed duration.
+An actual-nonfinite literal now stays outside rational static extraction instead
+of crashing it; runtime witnesses retain FAIL. See `docs/helper-control-flow.md`
+for exact admission limits, test-first evidence, review and validation.
+
 The ECC quality pass reproduced and corrected three experiment-admission defects:
 unscaled loop-else steps, timestep roles leaking from unused functions, and static
 pattern captures hiding a rebound `range`. Unsupported else suites now abstain,

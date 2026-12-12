@@ -24,6 +24,18 @@ Independent validation of experimental v0.3 commit `0c938d0` reproduced four pre
 
 Scientific code can execute successfully while still producing physically incorrect results. EpsilonMu extracts symbolic relationships from Python AST and runs bounded numerical experiments. The v0.4 development branch adds an optional provider client. The inspect, verify and debug commands continue to operate locally and produce deterministic findings.
 
+### Bounded helper calls in v0.5 development
+
+Direct module-defined scalar helpers now contribute integration-step analysis
+when positional bindings, returned state and the callable itself are established
+in a closed module. Python statement order, original execution, component identity
+and independent coverage remain required. Ambiguous bindings, effects, nested
+control flow and incomplete returns abstain. Refinement retains the original call
+and checks the caller timestep and duration. This does not support arbitrary
+Python functions or prove physical-law correctness. See [the exact helper
+contract](docs/helper-control-flow.md), including the separate limits of history
+sampling and execution coverage.
+
 ## Optional AI configuration
 
 For Ollama, EpsilonMu sends `"think": false` by default so compatible models such as Qwen3 can use the output budget for the final JSON answer. In the local AI configuration, set `ollama_think` to `true` to request thinking or `null` to use the server default. EpsilonMu reads only `message.content`. A separate `message.thinking` field never supplies the answer.
