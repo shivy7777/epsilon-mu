@@ -56,6 +56,17 @@ OPERATIONS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.m
               ast.Div: operator.truediv, ast.Pow: operator.pow}
 
 
+def range_is_unshadowed(tree):
+    """Reject explicit range bindings before assuming built-in iteration semantics."""
+    return not any((isinstance(n, ast.Name) and n.id == 'range' and isinstance(n.ctx, ast.Store))
+                   or (isinstance(n, (ast.FunctionDef, ast.ClassDef)) and n.name == 'range')
+                   or (isinstance(n, ast.arg) and n.arg == 'range')
+                   or (isinstance(n, ast.alias) and (n.asname or n.name) in ('range', '*'))
+                   or (isinstance(n, (ast.MatchAs, ast.MatchStar)) and n.name == 'range')
+                   or (isinstance(n, ast.MatchMapping) and n.rest == 'range')
+                   for n in ast.walk(tree))
+
+
 def checked_number(value):
     if type(value) is int and value.bit_length() <= 2048:
         return value
@@ -287,11 +298,7 @@ def analyze_transition(tree, block, position, velocity, step):
             if not isinstance(block.target,ast.Name) or block.target.id in (position,velocity,step):
                 raise Unsupported('loop index overlaps or obscures the state')
             writes.add(block.target.id)
-            if any((isinstance(n,ast.Name) and n.id=='range' and isinstance(n.ctx,ast.Store))
-                   or (isinstance(n,(ast.FunctionDef,ast.ClassDef)) and n.name=='range')
-                   or (isinstance(n,ast.arg) and n.arg=='range')
-                   or (isinstance(n,ast.alias) and (n.asname or n.name) in ('range','*'))
-                   for n in ast.walk(tree)):
+            if not range_is_unshadowed(tree):
                 raise Unsupported('the built-in range iterator is not established')
             if not (isinstance(block.iter,ast.Call) and isinstance(block.iter.func,ast.Name)
                     and block.iter.func.id=='range' and not block.iter.keywords

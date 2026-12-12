@@ -1,3 +1,37 @@
+# Unreleased v0.5 development
+
+The ECC quality pass reproduced and corrected three experiment-admission defects:
+unscaled loop-else steps, timestep roles leaking from unused functions, and static
+pattern captures hiding a rebound `range`. Unsupported else suites now abstain,
+role inference is local to the transformed loop, and the shared binding guard
+recognizes match capture forms. The CI whitespace gate compares recorded revision
+trees rather than an unchanged checkout. Existing assertions and scientific
+thresholds remain intact. See `docs/ecc-quality-pass.md` for exact skill availability,
+RED/GREEN evidence, final validation and remaining verification gaps.
+
+Bounded equal-duration range-loop refinement now reuses existing timestep roles
+instead of requiring the name `dt`. One unambiguous positive finite literal step
+can be halved while multiplying the iteration count. Ambiguous roles, changed or
+unsupported step definitions, explicit `range` rebinding, and lossy scaling remain unavailable. Agent records
+derive the baseline timestep from the admitted halving experiment; measured run
+identities and baseline verdicts remain separate. Drift reduction establishes
+timestep sensitivity only, not convergence or a correct physical law.
+
+Selectively integrated public CI and uv/Ruff development configuration from the
+independent workflow worktree without changing it. The lock matches v0.5.3 metadata;
+CI targets public tests on Python 3.10/3.12 with narrow correctness lint and an
+incremental formatting gate. Dashboard code/dependencies are excluded. Remote
+Actions execution remains unverified until an authorized push; historical
+seven-control independent validation remains PENDING — APPROVED RUNNER UNAVAILABLE.
+
+The final local public suite passed 383 tests on both Python 3.10.22 and 3.12.10.
+The 18 new refinement controls and expanded 180-test integration group passed;
+selected lint, incremental formatting, lock and whitespace checks passed. A
+bounded independent review found a shadowed-range duration confound, reproduced
+and corrected before these final runs. See `docs/v05-next-segment.md` for scope,
+commands and preservation evidence. These are public engineering controls, not
+completion of the historical independent evaluation.
+
 # 0.5.3.dev0 (experimental)
 
 Convergence and conservation now derive differences and ratios with bounded exact arithmetic on native integer and finite binary-float inputs. This fixes a false convergence PASS caused by subtraction overflow and a crash on constant integer energy `10**400`. Native Python energy addition is preserved before analysis. Unsupported/nonfinite arithmetic, resource limits, unrepresentable metrics, nonzero metric underflow, and exact/rounded threshold ambiguity yield UNKNOWN without fabricated infinity or zero. README dependency, execution-coverage, and observation-coverage descriptions now match the implementation. Independent release revalidation remains pending.

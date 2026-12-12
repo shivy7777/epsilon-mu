@@ -3,10 +3,13 @@
 import ast
 import tempfile
 from dataclasses import dataclass, field
+from math import isfinite
 from pathlib import Path
 from typing import Protocol
 
+from .analysis import inspect_source
 from .pipeline import VerificationReport, verify_file
+from .transition import range_is_unshadowed
 from .verification import EvidenceIdentity, Status
 
 
@@ -91,10 +94,28 @@ def _modified_source(source: str, factor: int) -> tuple[str, float] | None:
     if len(all_loops) != 1 or all_loops[0] not in tree.body:
         return None
     loop = all_loops[0]
+    # An else suite executes once, so scaling only the loop bound cannot scale its steps.
+    if loop.orelse:
+        return None
     if any(isinstance(n,(ast.Break,ast.Continue,ast.Return,ast.Raise)) for n in ast.walk(loop)):
         return None
     stores = [n.id for n in ast.walk(tree) if isinstance(n,ast.Name) and isinstance(n.ctx,ast.Store)]
     step_name = 'dt'
+    if isinstance(loop, ast.For):
+        if not range_is_unshadowed(tree):
+            return None
+        # Use the existing host-inferred role, never the spelling of an unrelated dt.
+        try:
+            # Binding evidence must come from this loop, not an unrelated function.
+            roles = inspect_source(ast.unparse(loop)).roles
+        except (ValueError, ArithmeticError):
+            return None
+        candidates = {binding.variable for binding in roles
+                      if binding.role == 'timestep'}
+        if len(candidates) > 1:
+            return None
+        if candidates:
+            step_name = candidates.pop()
     if isinstance(loop,ast.While):
         test = loop.test
         if not (isinstance(test,ast.Compare) and len(test.ops)==1 and isinstance(test.ops[0],ast.Lt)
@@ -138,7 +159,7 @@ def _modified_source(source: str, factor: int) -> tuple[str, float] | None:
             return None
     assignments = [node for node in ast.walk(tree) if isinstance(node, ast.Assign)
                    and len(node.targets)==1 and isinstance(node.targets[0],ast.Name) and node.targets[0].id==step_name
-                   and isinstance(node.value, ast.Constant) and isinstance(node.value.value, (int, float))]
+                   and isinstance(node.value, ast.Constant) and type(node.value.value) in (int, float)]
     loops = [node for node in ast.walk(tree) if isinstance(node, ast.For)
              and isinstance(node.iter, ast.Call) and isinstance(node.iter.func, ast.Name)
              and node.iter.func.id == 'range' and len(node.iter.args) == 1
@@ -153,7 +174,14 @@ def _modified_source(source: str, factor: int) -> tuple[str, float] | None:
                   or any(isinstance(n,ast.Name) and n.id==loop.target.id and isinstance(n.ctx,ast.Load)
                          for stmt in loop.body for n in ast.walk(stmt))):
         return None
-    dt = float(assignments[0].value.value) / factor
+    original_step = assignments[0].value.value
+    try:
+        dt = original_step / factor
+    except (OverflowError, ZeroDivisionError):
+        return None
+    # Scaling must preserve the supplied binary value, including subnormal steps.
+    if not isfinite(dt) or dt <= 0 or dt * factor != original_step:
+        return None
     assignments[0].value = ast.Constant(dt)
     if loops:
         loops[0].iter.args[0] = ast.Constant(loops[0].iter.args[0].value * factor)

@@ -1,0 +1,47 @@
+name: Public tests and checks
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  public-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.12"]
+    env:
+      UV_PROJECT_ENVIRONMENT: .venv-workflow
+      UV_NO_ENV_FILE: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.6"
+      - run: uv sync --locked --python ${{ matrix.python }}
+      - run: uv run --locked --no-sync python -m pytest tests -q -p no:cacheprovider
+      - run: uv run --locked --no-sync ruff check epsilonmu tests evaluation
+      # Incremental formatting: new Python files enter this explicit gate.
+      - run: uv run --locked --no-sync ruff format --check tests/test_refinement_roles.py
+      - name: Check committed whitespace
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            BASE_SHA=$(git hash-object -t tree /dev/null)
+          fi
+          git diff --check "$BASE_SHA" "$GITHUB_SHA"

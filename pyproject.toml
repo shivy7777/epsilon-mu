@@ -21,3 +21,14 @@ include = ["epsilonmu*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[dependency-groups]
+dev = ["pytest>=7", "ruff>=0.11,<1"]
+
+[tool.ruff]
+target-version = "py310"
+extend-exclude = ["blind_tests", "evaluation-private", "evaluation-results*", "benchmark-results*", "answer_keys", "answer-keys"]
+
+[tool.ruff.lint]
+# Start with correctness checks; legacy style cleanup is a separate change.
+select = ["E9", "F63", "F7", "F82"]
