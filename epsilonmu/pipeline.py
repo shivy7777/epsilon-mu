@@ -16,7 +16,7 @@ from .knowledge import evaluate_rules
 from .physics_rules import verify_relationships
 from .trace_validation import validated_trace
 from .trace_coverage import expected_coverage, coverage_matches
-from .history_coverage import HistoryObservation, history_plan, verified_history
+from .history_coverage import HistoryAlignment, HistoryObservation, history_plans, verified_histories
 from .verification import (CheckResult, Status, check_angular_momentum,
                            check_convergence, check_energy_conservation,
                            check_linear_momentum, check_stability)
@@ -40,6 +40,7 @@ class VerificationReport:
     outcome: OverallOutcome = OverallOutcome.INCONCLUSIVE
     run_id: str = ''
     histories: tuple[HistoryObservation, ...] = ()
+    history_alignment: HistoryAlignment | None = None
 
 
 def transition_plan(analysis, source, run_id):
@@ -99,9 +100,9 @@ def verify_file(path: str | Path, timeout: float = 10, *, forward_env=()) -> Ver
     source = Path(path).read_bytes()
     analysis = inspect_source(source.decode('utf-8'))
     plan = transition_plan(analysis, source, run_id)
-    history = history_plan(ast.parse(source))
-    if history and history['spec']:
-        plan['histories'] = [history['spec']]
+    contracts = history_plans(ast.parse(source))
+    if contracts and all(c['spec'] for c in contracts):
+        plan['histories'] = [c['spec'] for c in contracts]
     # Keep the host proof out of the child protocol. A child completeness flag
     # and mutually consistent counters establish only observational coherence.
     expected = expected_coverage(ast.parse(source), plan['specs'])
@@ -109,8 +110,8 @@ def verify_file(path: str | Path, timeout: float = 10, *, forward_env=()) -> Ver
                             trace_plan=plan if plan['specs'] or plan.get('histories') else None)
     run = observed.run
     checks: list[CheckResult] = []
-    history_check, histories = verified_history(
-        history, run.trace if run.exit_code == 0 and not run.timed_out else None, plan)
+    history_checks, histories, alignment = verified_histories(
+        contracts, run.trace if run.exit_code == 0 and not run.timed_out else None, plan)
     def measured(check, kind, quantity, method, source='declared_series'):
         available = check.status in (Status.PASS,Status.FAIL,Status.WARNING)
         return check.identified(kind,quantity,source,method,'system','simulation',available)
@@ -205,8 +206,7 @@ def verify_file(path: str | Path, timeout: float = 10, *, forward_env=()) -> Ver
                       evaluate_rules(observed.observations, context=context))
         checks.extend(executed_relationships(analysis, plan, run.trace, expected))
     # Preserve the existing evidence ordering/IDs before adding new scoped findings.
-    if history_check is not None:
-        checks.append(history_check)
+    checks.extend(history_checks)
     substantive_pass = any(item.status == Status.PASS and
                            (item.category == 'physical relationship' or
                             item.name in {'energy', 'linear momentum', 'angular momentum'})
@@ -225,4 +225,4 @@ def verify_file(path: str | Path, timeout: float = 10, *, forward_env=()) -> Ver
             item = item.identified('diagnostic','execution','host_runtime','execution_status',
                                    'system','simulation')
         identified.append(replace(item, identity=replace(item.identity,run_id=run_id)))
-    return VerificationReport(analysis, run, tuple(identified), status, observed.observations, outcome,run_id,histories)
+    return VerificationReport(analysis, run, tuple(identified), status, observed.observations, outcome,run_id,histories,alignment)

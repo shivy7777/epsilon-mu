@@ -1,5 +1,10 @@
 # Verified scalar history sinks (experimental v0.5 development)
 
+This document records the original single-sink PR #7 contract and validation.
+The subsequent [dual-history increment](dual-history-verification.md) supports
+two distinct components with a combined ordered-stream proof. The single-sink
+guarantees below remain; the current host entry point is `history_plans`.
+
 Baseline: merged PR #6, main `150ee4702684d086de6027bbdd723b0774060b93`.
 Branch: `dev/v0.5-history-sinks`; version remains `0.5.3.dev0`.
 
@@ -41,7 +46,7 @@ also abstain. Existing numeric replay/operator and work budgets still apply.
 
 ## Mechanism and independent evidence
 
-`history_coverage.history_plan` validates container binding and source structure,
+`history_coverage.history_plans` validates container binding and source structure,
 then reuses `helpers.expand_helpers` and `transition.apply_step`/`scalar` for bounded
 native Python replay. It derives the ordered expected values, step ordinals,
 range indices, source line and component. Expected values stay in the parent;

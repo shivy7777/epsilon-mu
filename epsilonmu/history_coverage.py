@@ -1,4 +1,4 @@
-"""Host proofs for one closed scalar append sink; never execute simulation code."""
+"""Host proofs for bounded scalar append sinks; never execute simulation code."""
 
 import ast
 from dataclasses import dataclass, replace
@@ -19,11 +19,18 @@ class HistoryObservation:
     identity: EvidenceIdentity
 
 
+@dataclass(frozen=True)
+class HistoryAlignment:
+    """Correspondence between two verified histories, not a physical-law claim."""
+
+    histories: tuple[HistoryObservation, HistoryObservation]
+
+
 def same_number(a, b):
     return type(a) is type(b) and (a.hex() == b.hex() if type(a) is float else a == b)
 
 
-def history_plan(tree):
+def history_plans(tree):
     """Keep the independently derived values/schedule outside the child plan."""
     references = [
         n
@@ -33,9 +40,12 @@ def history_plan(tree):
         and isinstance(n.value, ast.Name)
     ]
     if not references:
-        return None
-    name = references[0].value.id
-    result = dict(name=name, spec=None, events=[], reason="Unsupported history sink")
+        return ()
+    names = tuple(dict.fromkeys(ref.value.id for ref in references))
+    results = [
+        dict(name=name, spec=None, events=[], reason="Unsupported history sink")
+        for name in names
+    ]
     try:
         loops = [
             n
@@ -49,25 +59,37 @@ def history_plan(tree):
         ):
             raise Unsupported("history requires one top-level range loop")
         loop = loops[0]
-        append = loop.body[-1]
+        count = len(references)
+        appends = loop.body[-count:]
         if (
-            len(references) != 1
+            not 1 <= count <= 2
+            or len(names) != count
+            or len(appends) != count
             or loop.orelse
-            or not isinstance(append, ast.Expr)
-            or not isinstance(append.value, ast.Call)
-            or append.value.func is not references[0]
-            or references[0].attr != "append"
-            or append.value.keywords
-            or len(append.value.args) != 1
-            or not isinstance(append.value.args[0], ast.Name)
+            or any(
+                not isinstance(append, ast.Expr)
+                or not isinstance(append.value, ast.Call)
+                or append.value.func is not ref
+                or ref.attr != "append"
+                or append.value.keywords
+                or len(append.value.args) != 1
+                or not isinstance(append.value.args[0], ast.Name)
+                for append, ref in zip(appends, references)
+            )
         ):
-            raise Unsupported("need one unconditional final append of a scalar binding")
-        component = append.value.args[0].id
-        scope = f"block:{loop.lineno}/history:{name}/component:{component}"
-        result["scope"] = scope
+            raise Unsupported(
+                "need one or two distinct unconditional final scalar appends"
+            )
+        components = tuple(append.value.args[0].id for append in appends)
+        if len(set(components)) != count or set(components) & set(names):
+            raise Unsupported("history components must be distinct scalar bindings")
+        for result, component in zip(results, components):
+            result["scope"] = (
+                f"block:{loop.lineno}/history:{result['name']}/component:{component}"
+            )
         if (
             not isinstance(loop.target, ast.Name)
-            or loop.target.id in (name, component)
+            or loop.target.id in (*names, *components)
             or not range_is_unshadowed(tree)
             or not isinstance(loop.iter, ast.Call)
             or not isinstance(loop.iter.func, ast.Name)
@@ -85,20 +107,23 @@ def history_plan(tree):
             previous = stmt.end_lineno
         # Sink references must consist only of its unique empty initialization
         # and this append receiver. No aliases or alternative mutation paths.
-        stores = [
-            n
-            for n in ast.walk(tree)
-            if isinstance(n, ast.Name)
-            and n.id == name
-            and isinstance(n.ctx, (ast.Store, ast.Del))
-        ]
-        loads = [
-            n
-            for n in ast.walk(tree)
-            if isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load)
-        ]
-        if len(stores) != 1 or loads != [references[0].value]:
-            raise Unsupported("history is aliased, rebound or otherwise referenced")
+        for name, ref in zip(names, references):
+            stores = [
+                n
+                for n in ast.walk(tree)
+                if isinstance(n, ast.Name)
+                and n.id == name
+                and isinstance(n.ctx, (ast.Store, ast.Del))
+            ]
+            loads = [
+                n
+                for n in ast.walk(tree)
+                if isinstance(n, ast.Name)
+                and n.id == name
+                and isinstance(n.ctx, ast.Load)
+            ]
+            if len(stores) != 1 or loads != [ref.value]:
+                raise Unsupported("history is aliased, rebound or otherwise referenced")
         view = expand_helpers(tree)
         body = view.body[tree.body.index(loop)].body
         values, logs = {}, set()
@@ -118,18 +143,18 @@ def history_plan(tree):
             if isinstance(stmt.value, ast.List) and not stmt.value.elts:
                 if (
                     not isinstance(stmt.targets[0], ast.Name)
-                    or stmt.targets[0].id != name
-                    or logs
+                    or stmt.targets[0].id not in names
+                    or stmt.targets[0].id in logs
                 ):
-                    raise Unsupported("multiple or ambiguous history containers")
-                logs.add(name)
+                    raise Unsupported("unresolved or ambiguous history containers")
+                logs.add(stmt.targets[0].id)
                 continue
             if not scalar_syntax(stmt.value):
                 raise Unsupported("history initializer is not closed scalar arithmetic")
             old = values.copy()
             for target, rhs in bindings(stmt.targets[0], stmt.value):
                 values[target] = scalar(rhs, old, concrete=True)
-        if logs != {name}:
+        if logs != set(names):
             raise Unsupported("history is not initialized as a built-in empty list")
         if any(
             not isinstance(s, ast.Pass)
@@ -138,19 +163,23 @@ def history_plan(tree):
         ):
             raise Unsupported("effects after the history loop are unsupported")
         if any(
-            not isinstance(s, (ast.Assign, ast.AugAssign, ast.Pass)) for s in body[:-1]
+            not isinstance(s, (ast.Assign, ast.AugAssign, ast.Pass))
+            for s in body[:-count]
         ):
             raise Unsupported(
                 "history step has conditional, skipped or unsupported effects"
             )
-        if not any(
-            isinstance(n, ast.Name)
-            and n.id == component
-            and isinstance(n.ctx, ast.Store)
-            for s in body[:-1]
-            for n in ast.walk(s)
-        ):
-            raise Unsupported("append is not associated with an updated scalar state")
+        for component in components:
+            if not any(
+                isinstance(n, ast.Name)
+                and n.id == component
+                and isinstance(n.ctx, ast.Store)
+                for s in body[:-count]
+                for n in ast.walk(s)
+            ):
+                raise Unsupported(
+                    "append is not associated with an updated scalar state"
+                )
         args = []
         for arg in loop.iter.args:
             if not (isinstance(arg, ast.Constant) and type(arg.value) is int):
@@ -162,36 +191,44 @@ def history_plan(tree):
             or len(indices) * sum(1 for _ in ast.walk(view)) > 250000
         ):
             raise Unsupported("empty history or bounded replay limit exceeded")
-        events = []
+        schedules = [[] for _ in results]
         for step, index in enumerate(indices, 1):
             values[loop.target.id] = index
-            apply_step(body[:-1], values, logs, component, "", "", concrete=True)
-            value = values.get(component)
-            if type(value) not in (int, float) or not isfinite(float(value)):
-                raise Unsupported("history value is nonfinite or unrepresentable")
-            events.append(
-                dict(
-                    scope=scope,
-                    component=component,
-                    invocation=1,
-                    step=step,
-                    index=index,
-                    line=append.lineno,
-                    value=value,
-                )
+            apply_step(
+                body[:-count], values, logs, components[0], "", "", concrete=True
             )
-        result.update(
-            spec=dict(
-                scope=scope,
-                name=name,
-                component=component,
-                header=loop.lineno,
-                line=append.lineno,
-                index=loop.target.id,
-            ),
-            events=events,
-            reason="Independent scalar append schedule established",
-        )
+            for result, component, append, events in zip(
+                results, components, appends, schedules
+            ):
+                value = values.get(component)
+                if type(value) not in (int, float) or not isfinite(float(value)):
+                    raise Unsupported("history value is nonfinite or unrepresentable")
+                events.append(
+                    dict(
+                        scope=result["scope"],
+                        component=component,
+                        invocation=1,
+                        step=step,
+                        index=index,
+                        line=append.lineno,
+                        value=value,
+                    )
+                )
+        for result, component, append, events in zip(
+            results, components, appends, schedules
+        ):
+            result.update(
+                spec=dict(
+                    scope=result["scope"],
+                    name=result["name"],
+                    component=component,
+                    header=loop.lineno,
+                    line=append.lineno,
+                    index=loop.target.id,
+                ),
+                events=events,
+                reason="Independent scalar append schedule established",
+            )
     except (
         Unsupported,
         ArithmeticError,
@@ -199,8 +236,72 @@ def history_plan(tree):
         TypeError,
         RecursionError,
     ) as error:
-        result["reason"] = str(error)
-    return result
+        for result in results:
+            result["reason"] = str(error)
+    return tuple(results)
+
+
+def events_match(events, expected):
+    """Exact ordered agreement, including native numeric representation."""
+    return (
+        isinstance(events, list)
+        and len(events) == len(expected)
+        and all(
+            isinstance(actual, dict)
+            and set(actual) == set(wanted)
+            and all(
+                type(actual[k]) is type(v) and actual[k] == v
+                for k, v in wanted.items()
+                if k != "value"
+            )
+            and same_number(actual["value"], wanted["value"])
+            for actual, wanted in zip(events, expected)
+        )
+    )
+
+
+def verified_histories(contracts, trace, plan):
+    """Check the complete interleaved stream before certifying individual sinks."""
+    valid = validated_trace(plan, trace)
+    if contracts and all(c["spec"] for c in contracts):
+        # The sole host producer replays one shared range for every sink, so
+        # schedules have equal length and are interleaved in append source order.
+        expected = [
+            event for step in zip(*(c["events"] for c in contracts)) for event in step
+        ]
+        if valid is None or not events_match(valid.get("history_events"), expected):
+            valid = None
+    else:
+        valid = None
+    checks, histories = [], []
+    for contract in contracts:
+        observed = None
+        if valid is not None:
+            # Extraction is safe only after full-stream identity and order agreement.
+            observed = dict(
+                valid,
+                history_events=[
+                    e
+                    for e in valid["history_events"]
+                    if e["scope"] == contract["scope"]
+                ],
+            )
+        check, records = verified_history(contract, observed, plan)
+        checks.append(check)
+        histories.extend(records)
+    alignment = None
+    if len(histories) == 2:
+        left, right = histories
+        if (
+            left.identity != right.identity
+            and left.identity.run_id == right.identity.run_id == plan["run_id"]
+            and left.identity.invocation == right.identity.invocation
+            and contracts[0]["spec"]["header"] == contracts[1]["spec"]["header"]
+            and left.steps == right.steps
+            and left.indices == right.indices
+        ):
+            alignment = HistoryAlignment((left, right))
+    return tuple(checks), tuple(histories), alignment
 
 
 def verified_history(contract, trace, plan):
@@ -230,28 +331,12 @@ def verified_history(contract, trace, plan):
         or trace.get("complete") is not True
         or trace.get("run_id") != plan["run_id"]
         or trace.get("source_digest") != plan["digest"]
-        or not isinstance(events, list)
-        or len(events) != len(contract["events"])
+        or not events_match(events, contract["events"])
     ):
         return replace(
             unknown,
             reason="Complete append history is unknown: missing or mismatched execution trace",
         ), ()
-    for actual, expected in zip(events, contract["events"]):
-        if (
-            not isinstance(actual, dict)
-            or set(actual) != set(expected)
-            or any(
-                type(actual[k]) is not type(v) or actual[k] != v
-                for k, v in expected.items()
-                if k != "value"
-            )
-            or not same_number(actual["value"], expected["value"])
-        ):
-            return replace(
-                unknown,
-                reason="Complete append history is unknown: event identity, order or value mismatch",
-            ), ()
     identity = replace(
         identity,
         execution="observed_history_sink",

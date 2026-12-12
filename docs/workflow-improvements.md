@@ -15,7 +15,7 @@ $env:PYTHONDONTWRITEBYTECODE = "1"
 uv sync --locked --python 3.12
 uv run --locked --no-sync python -m pytest tests -q -p no:cacheprovider
 uv run --locked --no-sync ruff check epsilonmu tests evaluation
-uv run --locked --no-sync ruff format --check tests/test_refinement_roles.py tests/test_helper_calls.py epsilonmu/helpers.py tests/test_history_sinks.py epsilonmu/history_coverage.py
+uv run --locked --no-sync ruff format --check tests/test_refinement_roles.py tests/test_helper_calls.py epsilonmu/helpers.py tests/test_history_sinks.py tests/test_dual_history.py epsilonmu/history_coverage.py
 git diff --check
 ```
 

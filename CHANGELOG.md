@@ -1,5 +1,15 @@
 # Unreleased v0.5 development
 
+Extended bounded history coverage to two distinct updated scalar components and
+two unaliased lists with consecutive final appends. A complete host-derived
+interleaved schedule and exact runtime observations must agree before per-sink
+verification and explicit alignment. Each sink retains its separate identity and
+256-sample limit; incomplete/ambiguous pairs abstain. Alignment alone establishes
+neither conservation nor global scientific correctness. No physical-law/reporting
+eligibility or dependency changes. Validation: 46 new controls, 379 focused tests
+and 521 public tests on each of Python 3.10/3.12 passed. Contract and validation:
+`docs/dual-history-verification.md`.
+
 Added bounded verified scalar history sinks. A host-derived native Python schedule
 and values must agree with original pre/post append observations, including exact
 numeric type/representation and source/component/invocation/step identity. One
