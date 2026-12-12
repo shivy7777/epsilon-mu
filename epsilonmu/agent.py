@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Protocol
 
 from .pipeline import VerificationReport, verify_file
-from .verification import Status
+from .verification import EvidenceIdentity, Status
 
 
 class AgentModel(Protocol):
@@ -55,6 +55,9 @@ class Experiment:
     timestep: float
     relative_drift: float
     status: Status
+    identity: EvidenceIdentity
+    energy_status: Status
+    tolerance_ratio: float
 
 
 @dataclass(frozen=True)
@@ -66,9 +69,20 @@ class Investigation:
     state: DebugState
 
 
+def _energy_measurement(report):
+    return next((item for item in report.checks if item.identity.check_type=='conservation'
+                 and item.identity.quantity in ('mechanical_energy','candidate_energy')
+                 and 'relative_drift' in item.metrics), None)
+
+
 def _energy_drift(report) -> float | None:
-    return next((item.metrics['relative_drift'] for item in report.checks
-                 if item.name == 'energy' and 'relative_drift' in item.metrics), None)
+    measurement=_energy_measurement(report)
+    return measurement.metrics['relative_drift'] if measurement else None
+
+
+def _failed_relationship(check):
+    return (check.category=='physical relationship' and check.status==Status.FAIL
+            and check.identity.check_type in ('relationship','reference'))
 
 
 def _modified_source(source: str, factor: int) -> tuple[str, float] | None:
@@ -147,6 +161,18 @@ def _modified_source(source: str, factor: int) -> tuple[str, float] | None:
     return ast.unparse(tree), dt
 
 
+def refinement_unavailable_reason(report, path):
+    """Preflight the existing one-halving experiment without executing a copy."""
+    drift = _energy_drift(report)
+    if drift is None or drift <= 0.01:
+        return 'No baseline energy drift above the refinement threshold.'
+    if any(_failed_relationship(c) for c in report.checks):
+        return 'A failed governing-law check takes precedence in the timestep investigator.'
+    if _modified_source(Path(path).read_text(encoding='utf-8'), 2) is None:
+        return 'Could not establish a fixed duration for timestep refinement.'
+    return None
+
+
 def investigate_timestep(path: str | Path, max_experiments: int = 2,
                          timeout: float = 10, model: AgentModel | None = None,
                          baseline: VerificationReport | None = None, *, forward_env=()) -> Investigation:
@@ -159,8 +185,7 @@ def investigate_timestep(path: str | Path, max_experiments: int = 2,
     state.checks.extend(f'{item.name}: {item.status.value}' for item in baseline.checks)
     state.observations.extend(f'{item.name} ({item.provenance.value}, {item.kind})'
                               for item in baseline.observations)
-    relationship_failures = [item for item in baseline.checks
-                             if item.category == 'physical relationship' and item.status == Status.FAIL]
+    relationship_failures = [item for item in baseline.checks if _failed_relationship(item)]
     if relationship_failures:
         failure = relationship_failures[0]
         state.observations.append(f'{failure.name}: {failure.reason}')
@@ -195,10 +220,12 @@ def investigate_timestep(path: str | Path, max_experiments: int = 2,
             candidate = Path(directory) / f'experiment_{index}.py'
             candidate.write_text(code, encoding='utf-8')
             report = verify_file(candidate, timeout, forward_env=forward_env)
-            measured = _energy_drift(report)
-            if measured is None:
+            measurement = _energy_measurement(report)
+            if measurement is None:
                 break
-            experiments.append(Experiment(dt, measured, report.status))
+            measured=measurement.metrics['relative_drift']
+            experiments.append(Experiment(dt, measured, report.status,measurement.identity,
+                                          measurement.status,measurement.metrics['tolerance_ratio']))
             state.experiments.append(f'dt={dt:g}; drift={measured:.6g}')
             state.iteration += 1
     hypothesis = state.hypotheses[0]

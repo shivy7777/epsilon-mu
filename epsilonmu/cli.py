@@ -28,6 +28,8 @@ def main(argv: list[str] | None = None) -> int:
         if name == 'debug':
             command.add_argument('--max-experiments', type=int, default=2)
             command.add_argument('--agent', action='store_true')
+            command.add_argument('--diagnostic-report',action='store_true',
+                                 help='Request an evidence-checked diagnosis after the agent investigation')
             command.add_argument('--max-steps',type=int,default=4)
             command.add_argument('--max-attempts',type=int,default=4)
             command.add_argument('--max-tokens',type=int,default=16000)
@@ -35,6 +37,8 @@ def main(argv: list[str] | None = None) -> int:
             command.add_argument('--max-cost')
             command.add_argument('--rates',nargs=2,metavar=('INPUT','OUTPUT'))
     args = parser.parse_args(argv)
+    if getattr(args,'diagnostic_report',False) and not args.agent:
+        parser.error('--diagnostic-report requires --agent')
     if args.command in ('configure','config','providers'):
         return dispatch(args)
     if not args.script.is_file():
@@ -55,7 +59,7 @@ def main(argv: list[str] | None = None) -> int:
                 except EOFError:
                     return False
             state=investigate(args.script,Client(config,budget=budget),confirm,confirm,
-                              max_steps=args.max_steps,timeout=args.timeout)
+                              max_steps=args.max_steps,timeout=args.timeout,diagnostic_report=args.diagnostic_report)
             print(json.dumps(state,indent=2,ensure_ascii=True))
             return 1 if state['overall']=='FAILED' else 0 if state['overall'] else 2
         if args.command == 'inspect':
@@ -76,7 +80,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f'  {relationship.target} = {relationship.expression}  [line {relationship.line}]')
             if len(displayed) > 8:
                 print(f'  ... {len(displayed) - 8} more')
-            print('Physics checks:')
+            print('Physics checks: static source assessment (execution unobserved)')
             physical = verify_relationships(item)
             show_coverage(item,physical)
             for check in physical[:8]:
