@@ -16,6 +16,7 @@ from .knowledge import evaluate_rules
 from .physics_rules import verify_relationships
 from .trace_validation import validated_trace
 from .trace_coverage import expected_coverage, coverage_matches
+from .history_coverage import HistoryObservation, history_plan, verified_history
 from .verification import (CheckResult, Status, check_angular_momentum,
                            check_convergence, check_energy_conservation,
                            check_linear_momentum, check_stability)
@@ -38,6 +39,7 @@ class VerificationReport:
     observations: tuple[Observation, ...] = ()
     outcome: OverallOutcome = OverallOutcome.INCONCLUSIVE
     run_id: str = ''
+    histories: tuple[HistoryObservation, ...] = ()
 
 
 def transition_plan(analysis, source, run_id):
@@ -97,12 +99,18 @@ def verify_file(path: str | Path, timeout: float = 10, *, forward_env=()) -> Ver
     source = Path(path).read_bytes()
     analysis = inspect_source(source.decode('utf-8'))
     plan = transition_plan(analysis, source, run_id)
+    history = history_plan(ast.parse(source))
+    if history and history['spec']:
+        plan['histories'] = [history['spec']]
     # Keep the host proof out of the child protocol. A child completeness flag
     # and mutually consistent counters establish only observational coherence.
     expected = expected_coverage(ast.parse(source), plan['specs'])
-    observed = observe_file(path, timeout, forward_env=forward_env, trace_plan=plan if plan['specs'] else None)
+    observed = observe_file(path, timeout, forward_env=forward_env,
+                            trace_plan=plan if plan['specs'] or plan.get('histories') else None)
     run = observed.run
     checks: list[CheckResult] = []
+    history_check, histories = verified_history(
+        history, run.trace if run.exit_code == 0 and not run.timed_out else None, plan)
     def measured(check, kind, quantity, method, source='declared_series'):
         available = check.status in (Status.PASS,Status.FAIL,Status.WARNING)
         return check.identified(kind,quantity,source,method,'system','simulation',available)
@@ -172,6 +180,8 @@ def verify_file(path: str | Path, timeout: float = 10, *, forward_env=()) -> Ver
                 potential = by_name.get('potential') or by_name.get('potential_energy')
                 if kinetic and potential:
                     energy = check_energy_conservation(kinetic.values, potential.values)
+                    energy = replace(energy, reason=energy.reason +
+                                     '; recovered samples only, without complete-history certification')
                     if energy.status == Status.FAIL and analysis.domain not in {'harmonic oscillator', 'orbital mechanics'}:
                         energy = CheckResult(energy.name, Status.WARNING,
                                              energy.reason + '; conservation was not established for this model',
@@ -194,6 +204,9 @@ def verify_file(path: str | Path, timeout: float = 10, *, forward_env=()) -> Ver
                               else 'plausibility') for item in
                       evaluate_rules(observed.observations, context=context))
         checks.extend(executed_relationships(analysis, plan, run.trace, expected))
+    # Preserve the existing evidence ordering/IDs before adding new scoped findings.
+    if history_check is not None:
+        checks.append(history_check)
     substantive_pass = any(item.status == Status.PASS and
                            (item.category == 'physical relationship' or
                             item.name in {'energy', 'linear momentum', 'angular momentum'})
@@ -212,4 +225,4 @@ def verify_file(path: str | Path, timeout: float = 10, *, forward_env=()) -> Ver
             item = item.identified('diagnostic','execution','host_runtime','execution_status',
                                    'system','simulation')
         identified.append(replace(item, identity=replace(item.identity,run_id=run_id)))
-    return VerificationReport(analysis, run, tuple(identified), status, observed.observations, outcome,run_id)
+    return VerificationReport(analysis, run, tuple(identified), status, observed.observations, outcome,run_id,histories)

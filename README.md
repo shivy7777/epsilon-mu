@@ -36,6 +36,17 @@ Python functions or prove physical-law correctness. See [the exact helper
 contract](docs/helper-control-flow.md), including the separate limits of history
 sampling and execution coverage.
 
+### Verified history sinks in v0.5 development
+
+One unaliased built-in list with an unconditional final `history.append(x)` in a
+bounded top-level range loop can now receive execution-backed history coverage.
+The host derives the expected step/value sequence; original runtime append events
+must match its source, component, invocation, ordering and exact numeric values.
+Repeated samples are retained. Unsupported or incomplete histories remain UNKNOWN.
+The scoped finite-history check does not establish global finiteness or upgrade
+legacy sampled-series or restoring-direction coverage. See [the history-sink
+contract](docs/history-sink-coverage.md) for the 256-step limit and other exclusions.
+
 ## Optional AI configuration
 
 For Ollama, EpsilonMu sends `"think": false` by default so compatible models such as Qwen3 can use the output budget for the final JSON answer. In the local AI configuration, set `ollama_think` to `true` to request thinking or `null` to use the server default. EpsilonMu reads only `message.content`. A separate `message.thinking` field never supplies the answer.
