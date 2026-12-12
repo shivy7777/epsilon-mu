@@ -26,3 +26,7 @@ evaluation-results*/
 answer_keys/
 answer-keys/
 ai.json
+
+.venv-workflow/
+.venv-workflow-*/
+.ruff_cache/

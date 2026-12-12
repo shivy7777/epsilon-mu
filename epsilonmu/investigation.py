@@ -233,7 +233,9 @@ def investigate(path,client,approve_send,approve_tool,*,max_steps=4,timeout=10,d
                     state['stop']='simulation changed'
                     break
                 exp=investigate_timestep(path,1,min(timeout,budget.remaining()),baseline=report)
-                output=dict(baseline_dt=analysis.timestep,baseline_drift=exp.baseline_drift,baseline_run_id=report.run_id,
+                # The transformer admits only halving that round-trips to the original step.
+                baseline_dt=exp.experiments[0].timestep*2 if exp.experiments else analysis.timestep
+                output=dict(baseline_dt=baseline_dt,baseline_drift=exp.baseline_drift,baseline_run_id=report.run_id,
                             experiments=[asdict(x) for x in exp.experiments],reason=exp.explanation)
                 if exp.experiments and exp.baseline_drift is not None:
                     category='NEW_EXPERIMENT'

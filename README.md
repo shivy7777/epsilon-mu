@@ -181,3 +181,23 @@ The child trace contract uses schema version 1, the run ID, source digest, obser
 Recovered finiteness is scoped to numeric bindings examined at supported sampling boundaries. Conversion failures, unsupported types, size/storage limits, exhausted inspection/event budgets, or interrupted tracing produce explicit coverage gaps. A gap prevents a finiteness PASS; an actual observed NaN or infinity can still establish FAIL. Unrepresentable finite integers are never replaced with infinity. Even without detected gaps, sampled finiteness does not establish complete-trajectory finiteness, stability, or physical correctness. See the [numerical observation contract](docs/numerical-observation-coverage.md).
 
 Conservation and convergence checks use bounded exact arithmetic on supplied native Python integers and the exact binary values of finite floats to derive differences and ratios. Energy totals retain Python's original `kinetic + potential` rounding and mixed-type semantics before comparison. Checks accept at most 4,096 samples and 4,096-bit integer inputs, with a separate bounded size for derived fractions. Ratios that cannot be represented as finite float metrics, nonzero ratios that would underflow to zero, and exact/rounded disagreements at a decision threshold yield `UNKNOWN`. Zero or near-zero reference values remain unresolved. Existing float thresholds are retained; the convergence ratio remains a heuristic on the supplied observable differences, not a proof of general convergence or universal numerical reliability.
+
+### Unreleased v0.5 development
+
+Bounded range-loop timestep experiments can use one unambiguous structurally
+inferred step, such as `h` or `delta`, when paired scalar integration updates
+inside the actual transformed loop establish its role. Unused functions cannot
+establish or obscure that loop's step. The step must have one preceding positive finite numeric
+literal assignment. Multiple timestep roles, reassignment, unsupported initializers,
+loop `else` suites, explicit `range` rebinding (including pattern captures), or
+halving that loses the supplied value leave refinement unavailable. Legacy
+`dt` and supported clock-loop paths remain available. An unrelated variable named
+`dt` cannot override an established integration step. Temporary copies and
+run-scoped measurements remain separate from the unchanged source and baseline.
+Reduced drift supports timestep sensitivity under the supplied assumptions;
+it does not validate a force law or establish convergence. Complex integrators
+whose step role cannot be established still require the supported legacy path.
+
+See [the public development workflow](docs/workflow-improvements.md) for isolated
+uv environments, the reviewed lockfile, public-test CI and incremental Ruff checks.
+The optional synthetic Streamlit dashboard remains in its separate worktree.
