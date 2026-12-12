@@ -36,7 +36,7 @@ jobs:
       - run: uv run --locked --no-sync python -m pytest tests -q -p no:cacheprovider
       - run: uv run --locked --no-sync ruff check epsilonmu tests evaluation
       # Incremental formatting: new Python files enter this explicit gate.
-      - run: uv run --locked --no-sync ruff format --check tests/test_refinement_roles.py tests/test_helper_calls.py epsilonmu/helpers.py
+      - run: uv run --locked --no-sync ruff format --check tests/test_refinement_roles.py tests/test_helper_calls.py epsilonmu/helpers.py tests/test_history_sinks.py epsilonmu/history_coverage.py
       - name: Check committed whitespace
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}

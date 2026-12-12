@@ -6,8 +6,10 @@ them cannot rule out coherently omitted steps, invocations, or entire scopes.
 
 
 def validated_trace(plan, trace):
-    if not isinstance(trace, dict) or set(trace) != {
-            'schema', 'complete', 'run_id', 'source_digest', 'coverage', 'rows'}:
+    keys = {'schema', 'complete', 'run_id', 'source_digest', 'coverage', 'rows'}
+    if plan.get('histories'):
+        keys.add('history_events')
+    if not isinstance(trace, dict) or set(trace) != keys:
         return None
     if (type(trace['schema']) is not int or trace['schema'] != 1 or
             trace['complete'] is not True or trace['run_id'] != plan['run_id'] or

@@ -1,5 +1,14 @@
 # Unreleased v0.5 development
 
+Added bounded verified scalar history sinks. A host-derived native Python schedule
+and values must agree with original pre/post append observations, including exact
+numeric type/representation and source/component/invocation/step identity. One
+closed, unaliased list and an unconditional final append are supported; unsupported
+or incomplete histories abstain. Verified histories and scoped finiteness remain
+separate from legacy sampled-series evidence and restoring-direction coverage.
+Validation: 44 new history controls, 333 focused tests and 475 public tests on each
+of Python 3.10/3.12 passed. Details and limitations: `docs/history-sink-coverage.md`.
+
 Bounded control-flow expansion connects direct, statically resolved module scalar
 helpers to their caller's integration loop. An analysis-only AST view preserves
 statement/tuple order, local isolation and original trace locations; simulations

@@ -15,7 +15,7 @@ target = str(Path(sys.argv[1]).resolve())
 plan = json.loads(Path(sys.argv[2]).read_text()) if len(sys.argv) > 2 else None
 trace_output = Path(sys.argv[3]) if plan else None
 del sys.argv[2:]
-loops = LoopTrace(plan['specs']) if plan else None
+loops = LoopTrace(plan['specs'], plan.get('histories', ())) if plan else None
 records: dict[tuple[str, str], dict] = {}
 events = 0
 # Observer-local sampling diagnostics, not independent execution coverage.
@@ -144,8 +144,11 @@ finally:
     # This is observer-local completeness only. The host must independently
     # justify execution coverage before drawing complete-trajectory conclusions.
     if loops and loops.complete and not loops.frames and sys.gettrace() is trace:
-        trace_output.write_text(json.dumps(dict(schema=1, complete=True, run_id=plan['run_id'],
-            source_digest=plan['digest'], coverage=loops.coverage, rows=list(loops.rows.values()))))
+        payload = dict(schema=1, complete=True, run_id=plan['run_id'],
+            source_digest=plan['digest'], coverage=loops.coverage, rows=list(loops.rows.values()))
+        if plan.get('histories'):
+            payload['history_events'] = loops.history_events
+        trace_output.write_text(json.dumps(payload))
     sys.settrace(None)
     print(PREFIX + json.dumps(list(records.values())))
     print(COVERAGE_PREFIX + json.dumps(coverage))
