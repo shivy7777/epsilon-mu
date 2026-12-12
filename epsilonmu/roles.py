@@ -3,6 +3,7 @@ import ast
 from collections import defaultdict
 from dataclasses import dataclass
 
+from .transition import analyze_transition
 from .relationships.symbolic import dependencies, equivalent, multiply, power, symbol, symbol_power, from_ast
 
 
@@ -11,6 +12,53 @@ class Binding:
     variable: str
     role: str
     evidence: str
+
+
+def displacement_candidates(body):
+    """Recognize q += rate*h, including straight-line temporary copies/products."""
+    import sympy as sp
+    from .relationships.symbolic import to_sympy
+
+    aliases, assigned, entry_reads, candidates = {}, set(), set(), set()
+    for stmt in body:
+        if isinstance(stmt,ast.Assign) and len(stmt.targets)==1:
+            targets, rhs = stmt.targets[0], stmt.value
+        elif isinstance(stmt,ast.AugAssign):
+            targets, rhs = stmt.target, ast.BinOp(stmt.target,stmt.op,stmt.value)
+        else:
+            continue
+        if isinstance(targets,ast.Name):
+            pairs=[(targets,rhs)]
+        elif (isinstance(targets,(ast.List,ast.Tuple)) and isinstance(rhs,(ast.List,ast.Tuple))
+              and len(targets.elts)==len(rhs.elts)):
+            pairs=list(zip(targets.elts,rhs.elts))
+        else:
+            continue
+        entry_reads.update(n.id for n in ast.walk(rhs) if isinstance(n,ast.Name) and n.id not in assigned)
+        updates={}
+        for target,value in pairs:
+            if not isinstance(target,ast.Name):
+                continue
+            dest=sp.Symbol(target.id,real=True)
+            expr=from_ast(value)
+            # Only substitute simple aliases/products. The transition checker independently
+            # verifies both final state equations before a candidate can yield a verdict.
+            resolved=to_sympy(expr).xreplace(aliases) if expr is not None else None
+            if resolved is not None:
+                delta=resolved-dest
+                if delta.is_Mul and len(delta.args)==2 and all(a.is_Symbol for a in delta.args):
+                    a,b=map(str,delta.args)
+                    candidates.update(((target.id,a,b),(target.id,b,a)))
+            updates[dest]=resolved
+        for dest,value in updates.items():
+            aliases.pop(dest,None)
+            if (str(dest) not in entry_reads and value is not None and
+                    (value.is_Symbol or value.is_Mul and all(a.is_Symbol for a in value.args))):
+                aliases[dest]=value
+            assigned.add(str(dest))
+    all_writes={n.id for stmt in body for n in ast.walk(stmt)
+                if isinstance(n,ast.Name) and isinstance(n.ctx,ast.Store)}
+    return sorted((q,v,h) for q,v,h in candidates if v in all_writes and h not in assigned and q!=v)
 
 
 def infer_roles(tree, relationships, labels):
@@ -30,14 +78,25 @@ def infer_roles(tree, relationships, labels):
                 bind(node.target.id, role, 'declared SI unit annotation')
 
     # Isolate straight-line integration bodies. Never connect two functions' locals.
-    bodies = [node.body for node in ast.walk(tree)
+    bodies = [node for node in ast.walk(tree)
               if isinstance(node, (ast.For, ast.While, ast.FunctionDef))]
-    for body in bodies:
+    for block in bodies:
+        body = block.body
         lines = {stmt.lineno for stmt in body}
         rows = [r for r in relationships if r.line in lines]
         increments = {}
         definitions = {}
         central_components = defaultdict(list)
+        if 'harmonic_oscillator' in labels:
+            candidates=[analyze_transition(tree,block,q,v,h) for q,v,h in displacement_candidates(body)]
+            established={(c.position,c.velocity) for c in candidates if c.restoring is not None}
+            for check in candidates:
+                if check.restoring is None and (check.velocity,check.position) in established:
+                    continue
+                oscillator_checks.append(check)
+                models.add('harmonic oscillator')
+                bind(check.position,'position','candidate displacement in integration block')
+                bind(check.velocity,'velocity','candidate rate in displacement update')
         for row in rows:
             expr = row.expression
             terms = list(expr.args) if expr.op == 'add' else []
@@ -101,9 +160,10 @@ def infer_roles(tree, relationships, labels):
                             (symbol_power(observed,pos)==1 and str(observed).startswith('-') and
                              not ((deps & increments.keys())-{pos}))):
                         model = 'harmonic oscillator'
-                        slope = restoring_slope(tree, body, rows, pos, vel, h)
-                        if slope is not None and (slope[1]=='restoring' or 'harmonic_oscillator' in labels):
-                            oscillator_checks.append((pos,vel,*slope))
+                        if 'harmonic_oscillator' not in labels:
+                            check=analyze_transition(tree,block,pos,vel,h)
+                            if check.restoring is not False:
+                                oscillator_checks.append(check)
                     elif not deps & (increments.keys() | definitions.keys()):
                         axes = [other for other, change in increments.items() if other != pos and
                                 change.op == 'mul' and step in change.args and
@@ -138,45 +198,3 @@ def infer_roles(tree, relationships, labels):
                 radial_checks.extend(entry[3] for entry in components if entry[3][2] is not None)
     model = next(iter(models)) if len(models)==1 else 'mechanics' if models else None
     return tuple(sorted(roles,key=lambda b:(b.variable,b.role))), model, tuple(radial_checks), tuple(oscillator_checks)
-
-
-def restoring_slope(tree, body, rows, position, velocity, step):
-    """Resolve acceleration at its use site, retaining the displacement symbol."""
-    from .relationships.symbolic import to_sympy
-    import sympy as sp
-    owner=next(n for n in ast.walk(tree) if getattr(n,'body',None) is body)
-    scope=next((n for n in ast.walk(tree) if isinstance(n,(ast.Module,ast.FunctionDef))
-                and owner in n.body),None)
-    values={}
-    # Only unconditional preceding assignments in the enclosing scope establish constants.
-    writes=[n.id for n in ast.walk(owner) if isinstance(n,ast.Name) and isinstance(n.ctx,ast.Store)]
-    prefix=scope.body[:scope.body.index(owner)] if scope else []
-    if any(isinstance(s,(ast.If,ast.For,ast.While,ast.Try,ast.With,ast.Match)) for s in prefix+body):
-        return None
-    def namesym(name):
-        return sp.Symbol(name,real=True)
-    for stmt in prefix:
-        for target in (n for n in ast.walk(stmt) if isinstance(n,ast.Name) and isinstance(n.ctx,ast.Store)):
-            values.pop(namesym(target.id),None)
-        if isinstance(stmt,ast.Assign) and len(stmt.targets)==1 and isinstance(stmt.targets[0],ast.Name):
-            name=stmt.targets[0].id
-            expr=from_ast(stmt.value)
-            if expr and name not in writes and name not in (position,velocity,step):
-                value=to_sympy(expr).xreplace(values)
-                if value.is_Rational:
-                    values[namesym(name)]=value
-    q,u,dt=map(namesym,(position,velocity,step))
-    for stmt in body:
-        assigned=[n.id for n in ast.walk(stmt) if isinstance(n,ast.Name) and isinstance(n.ctx,ast.Store)]
-        matches=[r for r in rows if r.line==stmt.lineno]
-        if any(a not in {r.target for r in matches} for a in assigned):
-            return None
-        for row in matches:
-            expr=to_sympy(row.expression).xreplace(values)
-            if row.target==velocity:
-                slope=sp.cancel((expr-u)/(dt*q))
-                if slope.is_Rational and slope.is_finite:
-                    return row.line,'restoring' if slope<0 else 'nonrestoring',str(slope)
-                return None
-            values[namesym(row.target)]=expr
-    return None

@@ -136,7 +136,9 @@ def _check_radial(rule: RelationshipRule, analysis: Analysis) -> CheckResult | N
         return CheckResult(rule.key, status,
                            f'Expected radius power -2; observed {observed} at line {item.line}; '
                            'Newtonian intent from source context and radius-to-acceleration dependency',
-                           {'observed_radial_power': float(observed)}, 'physical relationship')
+                           {'observed_radial_power': float(observed)}, 'physical relationship').identified(
+                               'relationship',rule.key,'source_graph','radial_power',
+                               f'assignment:{item.target}:{item.line}','static_analysis')
     return None
 
 
@@ -177,24 +179,41 @@ def _check_equality(rule: RelationshipRule, analysis: Analysis) -> tuple[CheckRe
             results.append(CheckResult(rule.key, status,
                                        f'Expected {target_expected}; observed {actual} at line {item.line}; '
                                        f'assumptions: {", ".join(rule.assumptions)}',
-                                       category='physical relationship'))
+                                       category='physical relationship').identified(
+                                           'relationship',rule.key,'source_graph','symbolic_equality',
+                                           f'assignment:{item.target}:{item.line}','static_analysis'))
     return tuple(results)
 
 
 def verify_relationships(analysis: Analysis) -> tuple[CheckResult, ...]:
     results = []
-    if analysis.domain=='harmonic oscillator':
-        for position,velocity,line,direction,slope in analysis.oscillator_checks:
-            results.append(CheckResult('restoring acceleration sign',
-                Status.PASS if direction=='restoring' else Status.FAIL,
-                f'Line {line}: acceleration of {velocity} = ({slope}) * {position}; '
-                'a linear harmonic oscillator requires a negative displacement coefficient.',
-                category='physical relationship'))
+    for check in analysis.oscillator_checks:
+        scope=f'block:{check.block_line}/component:{check.position}:{check.velocity}'
+        if check.restoring is None:
+            status,reason=Status.UNKNOWN,check.reason
+        else:
+            status=Status.PASS if check.restoring else Status.FAIL
+            reason=(f'Lines {check.block_line}-{check.end_line}: complete step for {check.velocity}; '
+                    f'algebraic acceleration term after Python constant folding: '
+                    f'({check.coefficient}) * entry {check.position}. {check.reason} '
+                    'A restoring direction requires a negative coefficient.')
+        results.append(CheckResult('restoring acceleration sign',status,reason,
+                                   category='physical relationship').identified(
+            'relationship','restoring_acceleration','source_graph','python_scalar_replay_direction',
+            scope,'static_analysis'))
+    if not analysis.oscillator_checks and 'harmonic_oscillator' in analysis.context.labels:
+        results.append(CheckResult('restoring acceleration sign',Status.UNKNOWN,
+            'No complete scalar position/velocity step could be bound.',
+            category='physical relationship').identified(
+                'relationship','restoring_acceleration','source_graph','python_scalar_replay_direction',
+                'unresolved','static_analysis'))
     for velocity, line, exponent in analysis.radial_checks:
         results.append(CheckResult('Newtonian vector radial dependence',
                                    Status.PASS if exponent == -3 else Status.FAIL,
                                    f'Component advancing {velocity} at line {line}: expected position times r^-3, observed r^{exponent}',
-                                   category='physical relationship'))
+                                   category='physical relationship').identified(
+                                       'relationship','radial_dependence','source_graph','vector_exponent',
+                                       f'update:{line}/component:{velocity}','static_analysis'))
     for rule in MECHANICS_RELATIONSHIPS:
         if not _active(rule, analysis):
             continue
@@ -214,5 +233,6 @@ def relationship_coverage(analysis, checks):
               r.model in ('particle',families.get(analysis.domain))}
     if analysis.domain=='harmonic oscillator':
         expected.add('restoring acceleration sign')
-    checked={c.name for c in checks if c.category=='physical relationship' and c.status in (Status.PASS,Status.FAIL)}
+    checked={c.name for c in checks if c.identity.check_type in ('relationship','reference')
+             and c.category=='physical relationship' and c.status in (Status.PASS,Status.FAIL)}
     return {'checked':sorted(checked),'unverified':sorted(expected-checked)}

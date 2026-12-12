@@ -14,11 +14,17 @@ def summary(state):
 
     for finding in state['findings']:
         ref = finding['id']
+        identity = finding.get('identity', {})
+        label = finding['check']
+        if identity.get('check_type')=='constraint':
+            label = f"Declared bound {label!r}"
+        elif identity.get('scope') not in (None, 'system'):
+            label = f"{label} ({identity['scope']})"
         add(ref, 'baseline', finding['category'],
-            f"{finding['check']}: {finding['status']}")
+            f"{label}: {finding['status']}")
         if ref in state['unresolved']:
             add(ref, 'open', 'UNRESOLVED_QUESTION',
-                f"What accounts for the {finding['check']} finding?")
+                f"What accounts for the {label} finding?")
     for call in state['calls']:
         if not call['new_evidence']:
             continue
@@ -27,8 +33,10 @@ def summary(state):
         baseline = output['baseline_drift']
         for i, trial in enumerate(output['experiments'], 1):
             drift = trial['relative_drift']
+            quantity = ('energy' if trial.get('identity',{}).get('quantity')=='mechanical_energy'
+                        else 'candidate series')
             add(ref, f'measured{i}', 'MEASURED_RESULT',
-                f"Relative energy drift was {baseline} at dt={output['baseline_dt']} "
+                f"Relative {quantity} drift was {baseline} at dt={output['baseline_dt']} "
                 f"and {drift} at dt={trial['timestep']}.")
             comparison = 'lower' if drift < baseline else 'equal' if drift == baseline else 'higher'
             add(ref, f'{comparison}{i}', 'SUPPORTED_INTERPRETATION',

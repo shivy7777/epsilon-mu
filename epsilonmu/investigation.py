@@ -10,7 +10,8 @@ from .ai.configuration import AIError
 from .ai.providers import ProposalError
 from .pipeline import verify_file
 from .synthesis import summary, synthesize
-from .physics_rules import verify_relationships, relationship_coverage
+from .reporting import DIAGNOSIS, INSTRUCTIONS, decode_diagnosis, scientific_report
+from .physics_rules import relationship_coverage
 
 
 @dataclass(frozen=True)
@@ -83,7 +84,7 @@ def proposal(p):
     return p
 
 
-def investigate(path,client,approve_send,approve_tool,*,max_steps=4,timeout=10):
+def investigate(path,client,approve_send,approve_tool,*,max_steps=4,timeout=10,diagnostic_report=False):
     if type(max_steps)!=int or not 1<=max_steps<=20 or not 0<timeout<=120:
         raise ValueError('Invalid investigation limits.')
     path=Path(path).resolve()
@@ -106,17 +107,17 @@ def investigate(path,client,approve_send,approve_tool,*,max_steps=4,timeout=10):
         state['overall']=report.outcome.value
         analysis=report.analysis
         state['model']=analysis.domain
-        symbolic=verify_relationships(analysis)
+        state['run_id']=report.run_id
         state['coverage']=relationship_coverage(analysis,report.checks)
         state['measurements']=[dict(category='BASELINE_OBSERVATION',name=o.name,provenance=o.provenance.value,count=len(o.values),
                                     last=o.values[-1]) for o in report.observations if o.values]
         for i,c in enumerate(report.checks):
             tool=group(c)
-            if tool=='symbolic' and c not in symbolic:
+            if tool=='symbolic' and c.identity.check_type!='relationship':
                 tool=None
             state['findings'].append(dict(id=f'B{i+1}',tool=tool,check=c.name,status=c.status.value,
                                           category='CONTEXTUAL_REFERENCE' if tool=='parameter' else 'BASELINE_CHECK',
-                                          reason=c.reason,metrics=c.metrics))
+                                          reason=c.reason,metrics=c.metrics,identity=asdict(c.identity)))
         state['unresolved']=[x['id'] for x in state['findings'] if x['status'] in ('WARNING','UNKNOWN','FAIL')]
         reason = refinement_unavailable_reason(report, path)
         plan = state['plan'] = dict(completed_baseline_checks=[x['id'] for x in state['findings']],
@@ -232,7 +233,7 @@ def investigate(path,client,approve_send,approve_tool,*,max_steps=4,timeout=10):
                     state['stop']='simulation changed'
                     break
                 exp=investigate_timestep(path,1,min(timeout,budget.remaining()),baseline=report)
-                output=dict(baseline_dt=analysis.timestep,baseline_drift=exp.baseline_drift,
+                output=dict(baseline_dt=analysis.timestep,baseline_drift=exp.baseline_drift,baseline_run_id=report.run_id,
                             experiments=[asdict(x) for x in exp.experiments],reason=exp.explanation)
                 if exp.experiments and exp.baseline_drift is not None:
                     category='NEW_EXPERIMENT'
@@ -266,11 +267,21 @@ def investigate(path,client,approve_send,approve_tool,*,max_steps=4,timeout=10):
                     uncertainty=TOOLS[name].limitation)
                 if assessment=='unresolved':
                     state['unresolved'].append(record_id)
+        if diagnostic_report and state['overall'] and state['stop'] not in (
+                'cancelled','simulation changed','invalid proposal'):
+            report_evidence=Evidence(conclusions=(json.dumps(scientific_report(state)),
+                json.dumps(state['findings'])),hypotheses=(json.dumps(state['hypotheses']),))
+            try:
+                state['model_diagnosis']=client.propose(report_evidence,approve_send,INSTRUCTIONS,
+                                                        DIAGNOSIS,decode_diagnosis)
+            except AIError as exc:
+                state['diagnosis_unavailable']=str(exc)
     except KeyboardInterrupt:
         state['stop']='cancelled'
     except AIError as exc:
         state['stop']=str(exc)
     finally:
+        state['scientific_report']=scientific_report(state,state.get('model_diagnosis'))
         if 'synthesis' not in state:
             state['synthesis']=summary(state)
             state['synthesis']['fallback_reason']=state['stop']

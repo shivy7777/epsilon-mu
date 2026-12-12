@@ -212,4 +212,7 @@ RULES: tuple[Rule, ...] = (ForceMassAcceleration(), GravityRelation(), MomentumD
 def evaluate_rules(observations: Sequence[Observation], rules: Sequence[Rule] = RULES,
                    context: dict | None = None) -> tuple[CheckResult, ...]:
     data = _selected(observations)
-    return tuple(result for rule in rules if (result := rule.evaluate(data, context or {})) is not None)
+    return tuple(result.identified('reference',type(rule).__name__,'observation_context',
+                                   'registered_rule','system','context_evaluation',
+                                   bool(result.metrics))
+                 for rule in rules if (result := rule.evaluate(data, context or {})) is not None)
