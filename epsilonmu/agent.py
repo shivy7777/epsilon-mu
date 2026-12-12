@@ -1,6 +1,7 @@
 """Bounded, evidence-driven timestep investigation on temporary copies."""
 
 import ast
+from copy import copy
 import tempfile
 from dataclasses import dataclass, field
 from math import isfinite
@@ -10,6 +11,8 @@ from typing import Protocol
 from .analysis import inspect_source
 from .pipeline import VerificationReport, verify_file
 from .transition import range_is_unshadowed
+from .transition import Unsupported
+from .helpers import expand_helpers
 from .verification import EvidenceIdentity, Status
 
 
@@ -107,8 +110,10 @@ def _modified_source(source: str, factor: int) -> tuple[str, float] | None:
         # Use the existing host-inferred role, never the spelling of an unrelated dt.
         try:
             # Binding evidence must come from this loop, not an unrelated function.
-            roles = inspect_source(ast.unparse(loop)).roles
-        except (ValueError, ArithmeticError):
+            role_tree = expand_helpers(tree)
+            role_loop = role_tree.body[tree.body.index(loop)]
+            roles = inspect_source(ast.unparse(role_loop)).roles
+        except (Unsupported, ValueError, ArithmeticError):
             return None
         candidates = {binding.variable for binding in roles
                       if binding.role == 'timestep'}
@@ -116,6 +121,23 @@ def _modified_source(source: str, factor: int) -> tuple[str, float] | None:
             return None
         if candidates:
             step_name = candidates.pop()
+        if role_tree is not tree:
+            # Each helper must establish its own step, never borrow legacy dt
+            # or a role from an unrelated component in the surrounding loop.
+            for index, statement in enumerate(role_loop.body):
+                count = getattr(statement, '_helper_call', 0)
+                if not count:
+                    continue
+                helper_loop = copy(role_loop)
+                helper_loop.body = role_loop.body[index:index + count]
+                helper_roles = inspect_source(ast.unparse(helper_loop)).roles
+                steps = {r.variable for r in helper_roles if r.role == 'timestep'}
+                state_roles = {(r.variable, r.role) for r in helper_roles}
+                a, b = statement._helper_outputs
+                if steps != {step_name} or not any(
+                        (q, 'position') in state_roles and (v, 'velocity') in state_roles
+                        for q, v in ((a, b), (b, a))):
+                    return None
     if isinstance(loop,ast.While):
         test = loop.test
         if not (isinstance(test,ast.Compare) and len(test.ops)==1 and isinstance(test.ops[0],ast.Lt)

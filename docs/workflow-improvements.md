@@ -15,7 +15,7 @@ $env:PYTHONDONTWRITEBYTECODE = "1"
 uv sync --locked --python 3.12
 uv run --locked --no-sync python -m pytest tests -q -p no:cacheprovider
 uv run --locked --no-sync ruff check epsilonmu tests evaluation
-uv run --locked --no-sync ruff format --check tests/test_refinement_roles.py
+uv run --locked --no-sync ruff format --check tests/test_refinement_roles.py tests/test_helper_calls.py epsilonmu/helpers.py
 git diff --check
 ```
 
@@ -44,7 +44,7 @@ unverified until an authorized push and workflow run.
 
 Ruff lint initially gates selected correctness rules (`E9`, `F63`, `F7`, `F82`)
 on `epsilonmu`, `tests` and `evaluation`. Private/local artifact exclusions remain
-in force. Formatting gates the new refinement regression module explicitly;
+in force. Formatting gates the refinement/helper regression modules and new helper implementation explicitly;
 legacy-wide formatting is deferred to avoid unrelated source churn. Add new
 Python files to that explicit check as the project grows. Passing these narrow
 checks is not a claim that every lint rule or legacy formatting check passes.

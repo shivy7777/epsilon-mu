@@ -7,6 +7,8 @@ from pathlib import Path
 from .context import SourceContext, extract_context
 from .roles import Binding, infer_roles
 from .relationships import Relationship, DependencyGraph, build_graph, extract_relationships
+from .helpers import expand_helpers
+from .transition import Unsupported
 
 
 @dataclass(frozen=True)
@@ -138,7 +140,12 @@ def inspect_source(source: str) -> Analysis:
             classification = Classification(('physics', 'mechanics', 'orbital mechanics'), 0.82,
                                             ('declared Newtonian gravity context', 'radius-to-force-to-acceleration dependency'),
                                             ('two-body Newtonian model intended',))
-    roles, model, radial_checks, oscillator_checks = infer_roles(tree, relationships, context.labels)
+    try:
+        role_tree = expand_helpers(tree)
+    except Unsupported:
+        role_tree = tree
+    role_relationships = extract_relationships(role_tree) if role_tree is not tree else relationships
+    roles, model, radial_checks, oscillator_checks = infer_roles(role_tree, role_relationships, context.labels)
     if model:
         path = ('physics', 'mechanics') if model == 'mechanics' else ('physics','mechanics',model)
         evidence = ('coupled state updates', 'common timestep in successive derivative updates')

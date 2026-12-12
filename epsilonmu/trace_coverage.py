@@ -6,9 +6,15 @@ process termination is also required by the caller: expressions may raise.
 """
 import ast
 from collections import Counter
+from .helpers import expand_helpers
+from .transition import Unsupported
 
 
 def expected_coverage(tree, specs):
+    try:
+        tree = expand_helpers(tree)
+    except Unsupported:
+        return None
     functions = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
     reserved = set(functions) | {'range', 'print'}
     scopes = {}
@@ -47,10 +53,14 @@ def expected_coverage(tree, specs):
     def walk(body, invocation, active=()):
         nonlocal serial, budget
         for node in body:
+            if getattr(node, '_helper_call', False):
+                serial += 1
             budget -= 1
             if budget < 0:
                 raise ValueError
             if isinstance(node, ast.FunctionDef) and invocation == 1:
+                if getattr(node, '_resolved_helper', False):
+                    continue
                 args = node.args
                 if (node.decorator_list or node.returns or args.posonlyargs or args.args or
                         args.kwonlyargs or args.vararg or args.kwarg or args.defaults or
