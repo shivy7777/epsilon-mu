@@ -96,7 +96,7 @@ class LoopTrace:
             index = frame.f_locals.get(spec['index'])
             if (type(container) is not list or type(value) not in (int, float)
                     or type(index) is not int or len(container) >= 256
-                    or len(self.history_events) >= 256):
+                    or len(self.history_events) >= 256 * len(self.history_specs)):
                 self.complete = False
                 return
             self.history_pending[frame] = (spec, container, tuple(container), value,

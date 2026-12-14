@@ -47,6 +47,15 @@ The scoped finite-history check does not establish global finiteness or upgrade
 legacy sampled-series or restoring-direction coverage. See [the history-sink
 contract](docs/history-sink-coverage.md) for the 256-step limit and other exclusions.
 
+Two distinct updated scalar components may also be recorded in two separate
+unaliased lists with consecutive final appends in the same bounded loop. The host
+checks the complete interleaved observation stream before verifying either sink.
+`VerificationReport.history_alignment` references their separate evidence records
+only when source/run/invocation and complete step/index schedules agree. This
+establishes sample correspondence, not conservation, physical elapsed time or
+global correctness. Unsupported or incomplete pairs remain unresolved. See the
+[dual-history contract](docs/dual-history-verification.md).
+
 ## Optional AI configuration
 
 For Ollama, EpsilonMu sends `"think": false` by default so compatible models such as Qwen3 can use the output budget for the final JSON answer. In the local AI configuration, set `ollama_think` to `true` to request thinking or `null` to use the server default. EpsilonMu reads only `message.content`. A separate `message.thinking` field never supplies the answer.
