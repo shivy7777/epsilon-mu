@@ -56,6 +56,18 @@ establishes sample correspondence, not conservation, physical elapsed time or
 global correctness. Unsupported or incomplete pairs remain unresolved. See the
 [dual-history contract](docs/dual-history-verification.md).
 
+## Quantum Foundations Q0.1 (experimental)
+
+The separate `epsilonmu.quantum` API verifies supplied two-component complex
+states and 2x2 matrices: normalization, Hermiticity, unitarity, eigenpair residuals,
+conditional sampled energy conservation, and comparison with one analytical
+two-level benchmark (`hbar=1`). Results retain input digests, assumptions,
+tolerances, residuals and scope. Unsupported evidence remains UNKNOWN.
+Normalization, energy conservation and unitarity alone do not establish correct
+Schrödinger evolution. This API does not infer runtime coverage or change the
+classical verification pipeline. See the [Q0.1 contract](docs/quantum-foundations-q01.md)
+for numerical methods, independent reference evidence and exclusions.
+
 ## Optional AI configuration
 
 For Ollama, EpsilonMu sends `"think": false` by default so compatible models such as Qwen3 can use the output budget for the final JSON answer. In the local AI configuration, set `ollama_think` to `true` to request thinking or `null` to use the server default. EpsilonMu reads only `message.content`. A separate `message.thinking` field never supplies the answer.
