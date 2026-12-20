@@ -1,5 +1,11 @@
 # Unreleased v0.5 development
 
+Added bounded Q0.2 supplied-trajectory central-difference residuals and exact
+dyadic refinement agreement using Q0.1 evidence/arithmetic contracts. Separate
+conditional truncation/sample-error budgets, interior locations and Hamiltonian
+identity preserve conservative scope. Two-grid agreement makes no convergence-order
+claim; aliasing remains explicit. See `docs/quantum-dynamics-q02.md`.
+
 Added the experimental Quantum Foundations Q0.1 supplied-input API for bounded
 two-level complex states and matrices. Separate normalization, Hermiticity,
 unitarity, scale-aware eigenpair, conditional sampled energy and analytical Rabi
