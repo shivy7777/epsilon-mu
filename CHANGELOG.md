@@ -1,5 +1,15 @@
 # Unreleased v0.5 development
 
+Added the experimental Quantum Foundations Q0.1 supplied-input API for bounded
+two-level complex states and matrices. Separate normalization, Hermiticity,
+unitarity, scale-aware eigenpair, conditional sampled energy and analytical Rabi
+reference checks retain immutable input evidence, tolerances and limitations.
+Invariant PASS does not establish dynamics. No classical pipeline behavior or
+dependencies changed. Validation: 85 quantum controls, 379 existing integrity
+controls, and 606 public tests on each of Python 3.10/3.12 passed.
+See `docs/quantum-foundations-q01.md` for the contract,
+adversarial findings and validation.
+
 Extended bounded history coverage to two distinct updated scalar components and
 two unaliased lists with consecutive final appends. A complete host-derived
 interleaved schedule and exact runtime observations must agree before per-sink
