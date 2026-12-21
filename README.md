@@ -78,6 +78,17 @@ Uniform-grid agreement establishes no convergence order or global dynamics.
 Central differences have aliasing/checkerboard blind spots. See the
 [Q0.2 contract](docs/quantum-dynamics-q02.md) for assumptions and numerical evidence.
 
+### Quantum benchmarking Q0.3 (experimental)
+
+`epsilonmu.quantum_benchmarking` generates bounded binary64 analytical references
+for Rabi, diagonal and mixed-Pauli two-level models. Comparison validates model
+identity and records separate raw-vector, physical-ray, norm and energy metrics;
+it does not normalize, interpolate or phase-fit candidate samples. A nine-check
+registry supports one-pass, individually authorized deterministic investigations.
+The public runner uses injected engineering controls, not blind validation.
+QuTiP is unavailable and no independent numerical reference-backend result is
+claimed. See the [Q0.3 contract](docs/quantum-benchmarking-q03.md).
+
 ## Optional AI configuration
 
 For Ollama, EpsilonMu sends `"think": false` by default so compatible models such as Qwen3 can use the output budget for the final JSON answer. In the local AI configuration, set `ollama_think` to `true` to request thinking or `null` to use the server default. EpsilonMu reads only `message.content`. A separate `message.thinking` field never supplies the answer.
