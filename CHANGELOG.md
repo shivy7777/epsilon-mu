@@ -1,5 +1,15 @@
 # Unreleased v0.5 development
 
+Added Q0.3 bounded Rabi, diagonal and mixed-Pauli analytical reference records,
+host-checked sampled comparison, and a minimal nine-capability quantum adapter
+with explicit per-action authorization. Separate physical invariants, residuals,
+reference agreement and refinement claims are exercised by public injected
+benchmarks. Reference metadata preserves exact integer Hamiltonian coefficients;
+unsupported reference arithmetic abstains rather than inventing measurements.
+No classical planner contract or dependencies changed. QuTiP remains unavailable;
+binary64 formula agreement is not independent numerical or general dynamics proof.
+See `docs/quantum-benchmarking-q03.md` for measured results and limitations.
+
 Added bounded Q0.2 supplied-trajectory central-difference residuals and exact
 dyadic refinement agreement using Q0.1 evidence/arithmetic contracts. Separate
 conditional truncation/sample-error budgets, interior locations and Hamiltonian
