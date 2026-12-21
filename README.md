@@ -68,6 +68,16 @@ Schrödinger evolution. This API does not infer runtime coverage or change the
 classical verification pipeline. See the [Q0.1 contract](docs/quantum-foundations-q01.md)
 for numerical methods, independent reference evidence and exclusions.
 
+### Quantum dynamics Q0.2 (experimental)
+
+`epsilonmu.quantum_dynamics` separately checks interior central-difference equation
+residuals and exact dyadic two-grid agreement for supplied two-level trajectories.
+Its acceptance envelope includes conditional truncation and explicitly declared
+sample uncertainty; results retain timestamps, Hamiltonian identity and stencil.
+Uniform-grid agreement establishes no convergence order or global dynamics.
+Central differences have aliasing/checkerboard blind spots. See the
+[Q0.2 contract](docs/quantum-dynamics-q02.md) for assumptions and numerical evidence.
+
 ## Optional AI configuration
 
 For Ollama, EpsilonMu sends `"think": false` by default so compatible models such as Qwen3 can use the output budget for the final JSON answer. In the local AI configuration, set `ollama_think` to `true` to request thinking or `null` to use the server default. EpsilonMu reads only `message.content`. A separate `message.thinking` field never supplies the answer.
